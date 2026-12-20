@@ -165,7 +165,7 @@ object ArchiveService {
 
     fun shouldProbeEncryption(fileName: String): Boolean {
         val n = fileName.lowercase()
-        return n.endsWith(".zip") || n.endsWith(".7z")
+        return n.endsWith(".zip") || n.endsWith(".7z") || n.endsWith(".rar") || n.endsWith(".r00") || n.endsWith(".cbr")
     }
 
     fun isEncryptedCached(file: File, format: ArchiveFormat?): Boolean? {

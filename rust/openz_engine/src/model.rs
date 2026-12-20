@@ -25,9 +25,13 @@ pub enum ArchiveFormat {
     TarGz,
     TarBz2,
     TarXz,
+    TarZst,
+    TarLz4,
     Gzip,
     Bzip2,
     Xz,
+    Zstd,
+    Lz4,
     Rar,
 }
 
@@ -40,9 +44,13 @@ impl ArchiveFormat {
             "TAR_GZ" => Ok(ArchiveFormat::TarGz),
             "TAR_BZ2" => Ok(ArchiveFormat::TarBz2),
             "TAR_XZ" => Ok(ArchiveFormat::TarXz),
+            "TAR_ZST" => Ok(ArchiveFormat::TarZst),
+            "TAR_LZ4" => Ok(ArchiveFormat::TarLz4),
             "GZIP" => Ok(ArchiveFormat::Gzip),
             "BZIP2" => Ok(ArchiveFormat::Bzip2),
             "XZ" => Ok(ArchiveFormat::Xz),
+            "ZSTD" => Ok(ArchiveFormat::Zstd),
+            "LZ4" => Ok(ArchiveFormat::Lz4),
             "RAR" => Ok(ArchiveFormat::Rar),
             other => Err(EngineError::UnsupportedFormat(format!(
                 "{other} creation is not supported by OpenZ yet"
@@ -51,7 +59,14 @@ impl ArchiveFormat {
     }
 
     pub fn is_single_stream(self) -> bool {
-        matches!(self, ArchiveFormat::Gzip | ArchiveFormat::Bzip2 | ArchiveFormat::Xz)
+        matches!(
+            self,
+            ArchiveFormat::Gzip
+                | ArchiveFormat::Bzip2
+                | ArchiveFormat::Xz
+                | ArchiveFormat::Zstd
+                | ArchiveFormat::Lz4
+        )
     }
 
     pub fn extension(self) -> &'static str {
@@ -62,9 +77,13 @@ impl ArchiveFormat {
             ArchiveFormat::TarGz => "tar.gz",
             ArchiveFormat::TarBz2 => "tar.bz2",
             ArchiveFormat::TarXz => "tar.xz",
+            ArchiveFormat::TarZst => "tar.zst",
+            ArchiveFormat::TarLz4 => "tar.lz4",
             ArchiveFormat::Gzip => "gz",
             ArchiveFormat::Bzip2 => "bz2",
             ArchiveFormat::Xz => "xz",
+            ArchiveFormat::Zstd => "zst",
+            ArchiveFormat::Lz4 => "lz4",
             ArchiveFormat::Rar => "rar",
         }
     }
@@ -77,9 +96,13 @@ impl ArchiveFormat {
             ArchiveFormat::TarGz => "TAR.GZ",
             ArchiveFormat::TarBz2 => "TAR.BZ2",
             ArchiveFormat::TarXz => "TAR.XZ",
+            ArchiveFormat::TarZst => "TAR.ZST",
+            ArchiveFormat::TarLz4 => "TAR.LZ4",
             ArchiveFormat::Gzip => "GZ",
             ArchiveFormat::Bzip2 => "BZ2",
             ArchiveFormat::Xz => "XZ",
+            ArchiveFormat::Zstd => "ZST",
+            ArchiveFormat::Lz4 => "LZ4",
             ArchiveFormat::Rar => "RAR",
         }
     }

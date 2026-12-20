@@ -1,7 +1,7 @@
 use crate::error::{EngineError, EngineResult};
 use crate::model::{
     collect_files, display_name, match_selected, normalize_entry_name, safe_resolve, ArchiveFormat,
-    ArchiveNode, ProgressReporter, DEFAULT_BUFFER, MAX_PROBE,
+    ArchiveNode, CollectedFile, ProgressReporter, DEFAULT_BUFFER, MAX_PROBE,
 };
 use bzip2::read::BzDecoder;
 use bzip2::write::BzEncoder;
@@ -9,12 +9,14 @@ use bzip2::Compression as BzCompression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use flate2::Compression as GzCompression;
+use lz4_flex::frame::{FrameDecoder as Lz4Decoder, FrameEncoder as Lz4Encoder};
 use lzma_rust2::{XzOptions, XzReader, XzWriter};
 use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 use tar::{Archive as TarArchive, Builder as TarBuilder, Header, HeaderMode};
+use zstd::stream::{read::Decoder as ZstdDecoder, write::Encoder as ZstdEncoder};
 
 fn open_stream_reader(path: &Path, format: ArchiveFormat) -> EngineResult<Box<dyn Read>> {
     let base = BufReader::with_capacity(DEFAULT_BUFFER, File::open(path)?);
@@ -22,6 +24,10 @@ fn open_stream_reader(path: &Path, format: ArchiveFormat) -> EngineResult<Box<dy
         ArchiveFormat::TarGz | ArchiveFormat::Gzip => Box::new(GzDecoder::new(base)),
         ArchiveFormat::TarBz2 | ArchiveFormat::Bzip2 => Box::new(BzDecoder::new(base)),
         ArchiveFormat::TarXz | ArchiveFormat::Xz => Box::new(XzReader::new(base, false)),
+        ArchiveFormat::TarZst | ArchiveFormat::Zstd => {
+            Box::new(ZstdDecoder::new(base).map_err(EngineError::Io)?)
+        }
+        ArchiveFormat::TarLz4 | ArchiveFormat::Lz4 => Box::new(Lz4Decoder::new(base)),
         _ => Box::new(base),
     };
     Ok(reader)
@@ -349,6 +355,16 @@ pub fn create(
                 io::copy(&mut input, &mut enc)?;
                 enc.finish()?;
             }
+            ArchiveFormat::Zstd => {
+                let mut enc = ZstdEncoder::new(raw, 3).map_err(EngineError::Io)?;
+                io::copy(&mut input, &mut enc)?;
+                enc.finish()?;
+            }
+            ArchiveFormat::Lz4 => {
+                let mut enc = Lz4Encoder::new(raw);
+                io::copy(&mut input, &mut enc)?;
+                enc.finish().map_err(|e| EngineError::Other(e.to_string()))?;
+            }
             _ => unreachable!(),
         }
         progress.on_progress(src_name, 1, 1);
@@ -367,23 +383,72 @@ pub fn create(
         .map(|f| f.size)
         .sum::<u64>()
         .max(1);
-    let mut done_bytes: u64 = 0;
 
     let raw = BufWriter::with_capacity(DEFAULT_BUFFER, File::create(dest)?);
-    let out: Box<dyn Write> = match format {
-        ArchiveFormat::TarGz => Box::new(GzEncoder::new(raw, GzCompression::default())),
-        ArchiveFormat::TarBz2 => Box::new(BzEncoder::new(raw, BzCompression::default())),
-        ArchiveFormat::TarXz => Box::new(
-            XzWriter::new(raw, XzOptions::with_preset(6))
-                .map_err(|e| EngineError::Other(e.to_string()))?,
-        ),
-        _ => Box::new(raw),
-    };
+    match format {
+        ArchiveFormat::TarGz => {
+            let mut enc = write_tar_entries(
+                GzEncoder::new(raw, GzCompression::default()),
+                &files,
+                total_bytes,
+                progress,
+            )?;
+            enc.finish()?.flush()?;
+        }
+        ArchiveFormat::TarBz2 => {
+            let mut enc = write_tar_entries(
+                BzEncoder::new(raw, BzCompression::default()),
+                &files,
+                total_bytes,
+                progress,
+            )?;
+            enc.finish()?.flush()?;
+        }
+        ArchiveFormat::TarXz => {
+            let mut enc = write_tar_entries(
+                XzWriter::new(raw, XzOptions::with_preset(6))
+                    .map_err(|e| EngineError::Other(e.to_string()))?,
+                &files,
+                total_bytes,
+                progress,
+            )?;
+            enc.finish()?.flush()?;
+        }
+        ArchiveFormat::TarZst => {
+            let mut enc = write_tar_entries(
+                ZstdEncoder::new(raw, 3).map_err(EngineError::Io)?,
+                &files,
+                total_bytes,
+                progress,
+            )?;
+            enc.finish()?.flush()?;
+        }
+        ArchiveFormat::TarLz4 => {
+            let mut enc = write_tar_entries(Lz4Encoder::new(raw), &files, total_bytes, progress)?;
+            enc.finish()
+                .map_err(|e| EngineError::Other(e.to_string()))?
+                .flush()?;
+        }
+        _ => {
+            let mut out = write_tar_entries(raw, &files, total_bytes, progress)?;
+            out.flush()?;
+        }
+    }
+    progress.on_progress("", 100, 100);
+    Ok(())
+}
 
+fn write_tar_entries<W: Write>(
+    out: W,
+    files: &[CollectedFile],
+    total_bytes: u64,
+    progress: &mut dyn ProgressReporter,
+) -> EngineResult<W> {
+    let mut done_bytes: u64 = 0;
     let mut builder = TarBuilder::new(out);
     builder.mode(HeaderMode::Deterministic);
 
-    for item in &files {
+    for item in files {
         if progress.is_cancelled() {
             break;
         }
@@ -420,9 +485,5 @@ pub fn create(
         }
     }
 
-    let mut out = builder.into_inner()?;
-    out.flush()?;
-    drop(out);
-    progress.on_progress("", 100, 100);
-    Ok(())
+    Ok(builder.into_inner()?)
 }

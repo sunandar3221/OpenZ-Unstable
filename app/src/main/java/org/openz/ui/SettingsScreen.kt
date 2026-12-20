@@ -282,7 +282,7 @@ fun SettingsScreen(
                 Text("OpenZ 1.11.0", fontSize = 15.sp)
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    "Open source archiver. ZIP, TAR, GZ, BZ2, XZ creation · ZIP, TAR, 7Z, RAR, GZ, BZ2, XZ extraction · AES-256 ZIP encryption.",
+                    "Open source archiver. ZIP, 7Z, TAR, GZ, BZ2, XZ, ZST, LZ4 creation & extraction · RAR extraction · AES-256 ZIP/7Z encryption.",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

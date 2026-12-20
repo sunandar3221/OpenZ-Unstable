@@ -429,9 +429,13 @@ pub extern "system" fn Java_org_openz_core_archive_RustArchiveEngine_create<'loc
             | ArchiveFormat::TarGz
             | ArchiveFormat::TarBz2
             | ArchiveFormat::TarXz
+            | ArchiveFormat::TarZst
+            | ArchiveFormat::TarLz4
             | ArchiveFormat::Gzip
             | ArchiveFormat::Bzip2
-            | ArchiveFormat::Xz => tar_engine::create(&sources, Path::new(&dest), f, &mut progress),
+            | ArchiveFormat::Xz
+            | ArchiveFormat::Zstd
+            | ArchiveFormat::Lz4 => tar_engine::create(&sources, Path::new(&dest), f, &mut progress),
             ArchiveFormat::Rar => Err(EngineError::UnsupportedFormat(
                 "RAR creation is not supported by OpenZ yet".to_string(),
             )),
@@ -625,5 +629,54 @@ mod tests {
         fs::write(&rar4, [0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00, 0x00]).unwrap();
         assert!(rar_engine::is_rar5(&rar5));
         assert!(!rar_engine::is_rar5(&rar4));
+    }
+
+    #[test]
+    fn tar_zst_and_lz4_roundtrip() {
+        let dir = tempdir().unwrap();
+        let src = dir.path().join("hello.txt");
+        fs::write(&src, "hello zstd and lz4").unwrap();
+
+        for (fmt, ext) in [
+            (ArchiveFormat::TarZst, "tar.zst"),
+            (ArchiveFormat::TarLz4, "tar.lz4"),
+        ] {
+            let arc = dir.path().join(format!("test.{ext}"));
+            tar_engine::create(&[(src.clone(), "hello.txt".into())], &arc, fmt, &mut NoopProgress)
+                .unwrap();
+            let nodes = tar_engine::list(&arc, fmt, &mut NoopProgress).unwrap();
+            assert_eq!(nodes.len(), 1);
+            assert_eq!(nodes[0].full_name, "hello.txt");
+            let out = dir.path().join(format!("out_{ext}"));
+            let errs = tar_engine::extract(&arc, fmt, &out, &mut NoopProgress).unwrap();
+            assert!(errs.is_empty());
+            assert_eq!(
+                fs::read_to_string(out.join("hello.txt")).unwrap(),
+                "hello zstd and lz4"
+            );
+        }
+    }
+
+    #[test]
+    fn single_stream_zst_and_lz4_roundtrip() {
+        let dir = tempdir().unwrap();
+        let src = dir.path().join("data.txt");
+        fs::write(&src, "stream test 123").unwrap();
+
+        for (fmt, ext) in [
+            (ArchiveFormat::Zstd, "zst"),
+            (ArchiveFormat::Lz4, "lz4"),
+        ] {
+            let arc = dir.path().join(format!("data.txt.{ext}"));
+            tar_engine::create(&[(src.clone(), "data.txt".into())], &arc, fmt, &mut NoopProgress)
+                .unwrap();
+            let out = dir.path().join(format!("out_s_{ext}"));
+            let errs = tar_engine::extract(&arc, fmt, &out, &mut NoopProgress).unwrap();
+            assert!(errs.is_empty());
+            assert_eq!(
+                fs::read_to_string(out.join("data.txt")).unwrap(),
+                "stream test 123"
+            );
+        }
     }
 }

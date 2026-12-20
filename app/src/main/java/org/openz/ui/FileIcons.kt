@@ -334,9 +334,13 @@ private fun ArchiveDocIcon(size: Dp, format: ArchiveFormat?, ext: String) {
         ArchiveFormat.TAR_GZ -> "TGZ"
         ArchiveFormat.TAR_BZ2 -> "TBZ"
         ArchiveFormat.TAR_XZ -> "TXZ"
+        ArchiveFormat.TAR_ZST -> "TZST"
+        ArchiveFormat.TAR_LZ4 -> "TLZ4"
         ArchiveFormat.GZIP -> "GZ"
         ArchiveFormat.BZIP2 -> "BZ2"
         ArchiveFormat.XZ -> "XZ"
+        ArchiveFormat.ZSTD -> "ZST"
+        ArchiveFormat.LZ4 -> "LZ4"
         null -> ext.uppercase().take(4).ifEmpty { "ARC" }
     }
     val (body, fold, ribbon) = when (format) {
