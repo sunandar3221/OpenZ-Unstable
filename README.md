@@ -13,4 +13,4 @@
 - **OpenZ-Unstable**: `org.openz.unstable` (varian debug: `org.openz.unstable.debug`)
 - Dipisahkan dari `org.openz` agar tidak bentrok atau menimpa versi **OpenZ Standar**.
 
-Lihat juga [INTRODUCTION.md](INTRODUCTION.md) untuk catatan eksperimen saat ini.
+Lihat juga [INTRODUCTION.md](INTRODUCTION.md) untuk catatan eksperimen saat ini dan [CHANGELOG.md](CHANGELOG.md) untuk riwayat lengkap perubahan.
