@@ -22,7 +22,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "org.openz"
+        applicationId = "org.openz.unstable"
         minSdk = 26
         targetSdk = 35
         versionCode = 29
