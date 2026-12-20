@@ -225,11 +225,14 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     private var currentTask: Task? = null
     private var pendingPasswordAction: ((String) -> Unit)? = null
     private var loadJob: Job? = null
+    private val pendingCleanupFiles = java.util.Collections.synchronizedSet(HashSet<String>())
 
     init {
         ShizukuShell.install(context)
-        viewModelScope.launch(Dispatchers.IO) {
-            org.openz.core.fs.CacheCleaner.pruneOnStartup(context)
+        if (_ui.value.settings.autoCleanCache) {
+            viewModelScope.launch(Dispatchers.IO) {
+                org.openz.core.fs.CacheCleaner.pruneOnStartup(context)
+            }
         }
         refreshPrivilege()
         refreshStorages()
@@ -797,6 +800,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun openArchiveEntry(archive: ArchiveState, entry: FsEntry) {
         extractArchiveEntryWithPassword(archive, entry, "opened", "Extracting") { target, _ ->
+            pendingCleanupFiles.add(target.absolutePath)
             openExternal(target)
         }
     }
@@ -994,6 +998,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                 if (cached == null) {
                     message("Cannot read ${entry.name}")
                 } else {
+                    pendingCleanupFiles.add(cached.absolutePath)
                     openWithChooser(cached)
                 }
             }
@@ -1534,6 +1539,40 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         applySettings(_ui.value.settings.copy(savedPasswords = updated), reload = false)
     }
 
+    fun setAutoCleanCache(enabled: Boolean) {
+        applySettings(_ui.value.settings.copy(autoCleanCache = enabled), reload = false)
+        if (enabled) {
+            viewModelScope.launch(Dispatchers.IO) {
+                org.openz.core.fs.CacheCleaner.pruneOpenedAndTemp(context, activeCachePaths())
+            }
+        }
+    }
+
+    fun onAppResumed() {
+        if (!_ui.value.settings.autoCleanCache) return
+        val pending = synchronized(pendingCleanupFiles) {
+            if (pendingCleanupFiles.isEmpty()) emptyList()
+            else pendingCleanupFiles.toList().also { pendingCleanupFiles.clear() }
+        }
+        val keep = activeCachePaths()
+        viewModelScope.launch(Dispatchers.IO) {
+            for (path in pending) {
+                if (path !in keep) {
+                    runCatching { File(path).delete() }
+                }
+            }
+            org.openz.core.fs.CacheCleaner.pruneOpenedAndTemp(context, keep)
+        }
+    }
+
+    private fun activeCachePaths(): Set<String> {
+        val paths = HashSet<String>()
+        _ui.value.archive?.file?.absolutePath?.let(paths::add)
+        _textView.value?.file?.absolutePath?.let(paths::add)
+        _preview.value?.absolutePath?.let(paths::add)
+        return paths
+    }
+
     fun clearCache() {
         viewModelScope.launch {
             val freed = withContext(Dispatchers.IO) { org.openz.core.fs.CacheCleaner.clearAll(context) }
@@ -1839,6 +1878,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                 message(if (totalErrors == 0) "Extracted ${entry.name}" else "$totalErrors error(s)")
             } finally {
                 tempDir.deleteRecursively()
+                cached.delete()
             }
         }
     }
@@ -1919,7 +1959,10 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                         setDataAndType(uri, "application/vnd.android.package-archive")
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
+                    pendingCleanupFiles.add(cached.absolutePath)
                     if (!startSafely(intent)) {
+                        pendingCleanupFiles.remove(cached.absolutePath)
+                        cached.delete()
                         message("Cannot launch package installer")
                     }
                 }
@@ -1932,7 +1975,13 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                     message("Cannot read ${entry.name}")
                     return@startTask
                 }
-                val err = withContext(Dispatchers.IO) { installSplitBundle(cached) }
+                val err = withContext(Dispatchers.IO) {
+                    try {
+                        installSplitBundle(cached)
+                    } finally {
+                        cached.delete()
+                    }
+                }
                 if (err != null) message(err)
             }
             return

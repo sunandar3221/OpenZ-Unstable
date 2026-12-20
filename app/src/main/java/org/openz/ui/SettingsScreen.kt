@@ -64,6 +64,7 @@ fun SettingsScreen(
     onAddPassword: (String) -> Unit,
     onClearPasswords: () -> Unit,
     onClearCache: () -> Unit,
+    onAutoCleanCache: (Boolean) -> Unit,
     onRequestShizuku: () -> Unit,
     onTestShizuku: () -> Unit
 ) {
@@ -258,6 +259,16 @@ fun SettingsScreen(
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
             val ctx = androidx.compose.ui.platform.LocalContext.current
             var cacheBytes by remember { mutableStateOf(org.openz.core.fs.CacheCleaner.cacheSizeBytes(ctx)) }
+            SettingSwitch(
+                title = s.autoCleanCacheTitle,
+                subtitle = s.autoCleanCacheSub,
+                checked = settings.autoCleanCache,
+                onChecked = { enabled ->
+                    onAutoCleanCache(enabled)
+                    if (enabled) cacheBytes = org.openz.core.fs.CacheCleaner.cacheSizeBytes(ctx)
+                }
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -19,6 +19,7 @@ data class Settings(
     val language: String = "auto",
     val favorites: Set<String> = emptySet(),
     val savedPasswords: Set<String> = emptySet(),
+    val autoCleanCache: Boolean = true,
     val onboardingDone: Boolean = false
 ) {
     companion object {
@@ -45,6 +46,7 @@ data class Settings(
                 language = p.getString("language", "auto") ?: "auto",
                 favorites = p.getStringSet("favorites", emptySet())?.toSet() ?: emptySet(),
                 savedPasswords = p.getStringSet("saved_passwords", emptySet())?.toSet() ?: emptySet(),
+                autoCleanCache = p.getBoolean("autoCleanCache", true),
                 onboardingDone = p.getBoolean("onboarding_done", false)
             )
         }
@@ -61,6 +63,7 @@ data class Settings(
             .putString("language", language)
             .putStringSet("favorites", favorites)
             .putStringSet("saved_passwords", savedPasswords)
+            .putBoolean("autoCleanCache", autoCleanCache)
             .putBoolean("onboarding_done", onboardingDone)
             .apply()
     }

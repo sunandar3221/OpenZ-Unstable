@@ -167,6 +167,8 @@ data class Strings(
     val keepBoth: String,
     val keepScreenOn: String,
     val clearCache: String,
+    val autoCleanCacheTitle: String,
+    val autoCleanCacheSub: String,
     val openSystemFiles: String,
     val selectFile: String,
     val selectFiles: String
@@ -319,6 +321,8 @@ private val EN = Strings(
     keepBoth = "Keep both",
     keepScreenOn = "Keep screen on",
     clearCache = "Clear cache",
+    autoCleanCacheTitle = "Auto-clean cache",
+    autoCleanCacheSub = "Remove temporary files after opening or installing",
     openSystemFiles = "Open Files",
     selectFile = "Select file",
     selectFiles = "Select files"
@@ -471,6 +475,8 @@ private val ID = Strings(
     keepBoth = "Bersebelahan",
     keepScreenOn = "Biarkan layar tetap menyala",
     clearCache = "Bersihkan cache",
+    autoCleanCacheTitle = "Bersihkan cache otomatis",
+    autoCleanCacheSub = "Hapus file sementara setelah membuka atau memasang APK",
     openSystemFiles = "Buka Files",
     selectFile = "Pilih file",
     selectFiles = "Pilih file"
@@ -623,6 +629,8 @@ private val JA = Strings(
     keepBoth = "両方保持",
     keepScreenOn = "画面をオンに保つ",
     clearCache = "キャッシュを消去",
+    autoCleanCacheTitle = "キャッシュを自動消去",
+    autoCleanCacheSub = "開いた後やAPKインストール後に一時ファイルを削除",
     openSystemFiles = "ファイルを開く",
     selectFile = "ファイルを選択",
     selectFiles = "ファイルを選択"
@@ -775,6 +783,8 @@ private val KO = Strings(
     keepBoth = "둘 다 유지",
     keepScreenOn = "화면 켜짐 유지",
     clearCache = "캐시 지우기",
+    autoCleanCacheTitle = "캐시 자동 정리",
+    autoCleanCacheSub = "열기 또는 APK 설치 후 임시 파일 삭제",
     openSystemFiles = "파일 앱 열기",
     selectFile = "파일 선택",
     selectFiles = "파일 선택"
@@ -927,6 +937,8 @@ private val ES = Strings(
     keepBoth = "Mantener ambos",
     keepScreenOn = "Mantener pantalla encendida",
     clearCache = "Borrar caché",
+    autoCleanCacheTitle = "Limpiar caché automáticamente",
+    autoCleanCacheSub = "Eliminar archivos temporales tras abrir o instalar",
     openSystemFiles = "Abrir Archivos",
     selectFile = "Seleccionar archivo",
     selectFiles = "Seleccionar archivos"
