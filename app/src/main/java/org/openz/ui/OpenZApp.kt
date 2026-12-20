@@ -1080,7 +1080,7 @@ private fun OpenZAppContent(
             },
             onOpenWith = {
                 tappedFile = null
-                vm.openWithChooser(entry.toFile())
+                vm.openWithEntry(entry)
             },
             onEditText = {
                 tappedFile = null
@@ -1432,15 +1432,18 @@ private fun BrowserTopBar(
     onAbout: () -> Unit
 ) {
     val dirFile = File(state.dir)
-    val title = if (state.inArchive) {
-        state.archive?.name ?: "Archive"
-    } else {
-        dirFile.name.ifEmpty { "/" }
+    val title = when {
+        state.inArchive -> state.archive?.name ?: "Archive"
+        state.inSaf -> state.safStack.lastOrNull()?.first ?: "SAF"
+        else -> dirFile.name.ifEmpty { "/" }
     }
-    val subtitle = if (state.inArchive) {
-        state.archive?.innerPath?.ifEmpty { "/" } ?: "/"
-    } else {
-        dirFile.parentFile?.absolutePath ?: "/"
+    val subtitle = when {
+        state.inArchive -> state.archive?.innerPath?.ifEmpty { "/" } ?: "/"
+        state.inSaf -> {
+            val parentPath = state.safStack.dropLast(1).joinToString("/") { it.first }
+            if (parentPath.isEmpty()) "SAF" else "SAF/$parentPath"
+        }
+        else -> dirFile.parentFile?.absolutePath ?: "/"
     }
 
     TopAppBar(

@@ -144,6 +144,21 @@ object SafStore {
         return FileOps.order(entries, sortBy, ascending)
     }
 
+    fun countChildren(context: Context, dirUri: Uri, showHidden: Boolean): Int = runCatching {
+        val childrenUri = childDocumentsUri(context, dirUri)
+        val projection = arrayOf(Document.COLUMN_DISPLAY_NAME)
+        context.contentResolver.query(childrenUri, projection, null, null, null)?.use { c ->
+            if (showHidden) return@use c.count
+            val nameIdx = c.getColumnIndex(Document.COLUMN_DISPLAY_NAME)
+            var count = 0
+            while (c.moveToNext()) {
+                val n = if (nameIdx >= 0) c.getString(nameIdx) else null
+                if (!n.isNullOrEmpty() && !n.startsWith(".")) count++
+            }
+            count
+        } ?: -1
+    }.getOrDefault(-1)
+
     private fun mimeForName(name: String): String {
         val ext = name.substringAfterLast('.', "").lowercase()
         if (ext.isEmpty()) return "application/octet-stream"
@@ -414,7 +429,13 @@ object SafStore {
         if (!ok) errors += targetName else report(targetName, 1, 1)
     }
 
-    fun copyToCache(context: Context, docUri: Uri, name: String): File? {
+    fun copyToCache(
+        context: Context,
+        docUri: Uri,
+        name: String,
+        onBytes: ((Long) -> Unit)? = null,
+        cancelled: AtomicBoolean? = null
+    ): File? {
         val dir = File(context.cacheDir, "saf").apply { mkdirs() }
         val existing = dir.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() }.orEmpty()
         if (existing.size >= 10) {
@@ -424,8 +445,29 @@ object SafStore {
         val target = File(dir, "${System.currentTimeMillis()}-$safeName")
         return runCatching {
             val input = context.contentResolver.openInputStream(docUri) ?: return null
-            input.use { src -> target.outputStream().use { src.copyTo(it) } }
+            val buffer = ByteArray(FileOps.DEFAULT_BUFFER)
+            var total = 0L
+            var lastReported = 0L
+            input.use { src ->
+                target.outputStream().use { dst ->
+                    while (true) {
+                        if (cancelled?.get() == true) {
+                            target.delete()
+                            return null
+                        }
+                        val n = src.read(buffer)
+                        if (n <= 0) break
+                        dst.write(buffer, 0, n)
+                        total += n
+                        if (onBytes != null && total - lastReported >= 256 * 1024L) {
+                            lastReported = total
+                            onBytes(total)
+                        }
+                    }
+                    onBytes?.invoke(total)
+                }
+            }
             target.takeIf { it.exists() }
-        }.getOrNull()
+        }.onFailure { target.delete() }.getOrNull()
     }
 }

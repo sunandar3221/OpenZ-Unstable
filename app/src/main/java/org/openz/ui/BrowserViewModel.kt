@@ -13,6 +13,7 @@ import android.os.Build
 import android.provider.OpenableColumns
 import androidx.compose.runtime.Immutable
 import androidx.core.content.FileProvider
+import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -293,6 +294,53 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                         SafStore.list(context, currentUri, settings.showHidden, settings.sortBy, settings.ascending)
                     }
                     _ui.update { it.copy(entries = entries ?: emptyList(), loading = false) }
+                    if (entries != null && entries.isNotEmpty()) {
+                        val missingDirCounts = entries.filter { it.isDirectory && it.childCount < 0 }
+                        if (missingDirCounts.isNotEmpty()) {
+                            coroutineScope {
+                                launch(Dispatchers.IO) {
+                                    val batch = HashMap<String, Int>()
+                                    for (entry in missingDirCounts) {
+                                        ensureActive()
+                                        val count = SafStore.countChildren(context, Uri.parse(entry.path), settings.showHidden)
+                                        if (count >= 0) {
+                                            batch[entry.path] = count
+                                        }
+                                        if (batch.size >= 20) {
+                                            val snapshot = HashMap(batch)
+                                            batch.clear()
+                                            _ui.update { current ->
+                                                if (!current.inSaf || current.safStack.lastOrNull()?.second != currentUri.toString()) {
+                                                    current
+                                                } else {
+                                                    current.copy(
+                                                        entries = current.entries.map { item ->
+                                                            val cnt = snapshot[item.path]
+                                                            if (cnt != null) item.copy(childCount = cnt) else item
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (batch.isNotEmpty()) {
+                                        _ui.update { current ->
+                                            if (!current.inSaf || current.safStack.lastOrNull()?.second != currentUri.toString()) {
+                                                current
+                                            } else {
+                                                current.copy(
+                                                    entries = current.entries.map { item ->
+                                                        val cnt = batch[item.path]
+                                                        if (cnt != null) item.copy(childCount = cnt) else item
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 } finally {
                     _ui.update { it.copy(loading = false) }
                 }
@@ -549,9 +597,10 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.update { it.copy(safStack = it.safStack + (entry.name to entry.path), selected = emptySet(), query = "") }
                 load()
             } else {
-                viewModelScope.launch {
+                startTask("Opening ${entry.name}", indeterminate = entry.size <= 0L) { task ->
                     val safUri = Uri.parse(entry.path)
-                    val cached = withContext(Dispatchers.IO) { SafStore.copyToCache(context, safUri, entry.name) }
+                    val cached = copySafEntryToCache(entry, task)
+                    if (task.cancelled.get()) return@startTask
                     if (cached == null) {
                         message("Cannot read ${entry.name}")
                     } else if (EntryKind.of(entry.name, false) == EntryKind.TEXT) {
@@ -592,8 +641,39 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun isSafEntry(entry: FsEntry): Boolean = entry.path.startsWith("content://")
+
+    private suspend fun copySafEntryToCache(entry: FsEntry, task: Task): File? =
+        withContext(Dispatchers.IO) {
+            val totalSize = entry.size
+            SafStore.copyToCache(
+                context = context,
+                docUri = Uri.parse(entry.path),
+                name = entry.name,
+                onBytes = { copied ->
+                    if (totalSize > 0L) {
+                        val pct = ((copied * 100L) / totalSize).toInt().coerceIn(0, 100)
+                        task.report(entry.name, pct, 100)
+                    }
+                },
+                cancelled = task.cancelled
+            )
+        }
+
     fun openArchive(entry: FsEntry) {
         val format = entry.format ?: return
+        if (isSafEntry(entry)) {
+            startTask("Opening ${entry.name}", indeterminate = entry.size <= 0L) { task ->
+                val cached = copySafEntryToCache(entry, task)
+                if (task.cancelled.get()) return@startTask
+                if (cached == null) {
+                    message("Cannot read ${entry.name}")
+                } else {
+                    openArchiveInternal(entry.name, cached, format, null, File(_ui.value.dir))
+                }
+            }
+            return
+        }
         val source = entry.toFile()
         withReadable(source) { readable ->
             openArchiveInternal(entry.name, readable, format, null, source.parentFile)
@@ -905,6 +985,22 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             context.startActivity(intent)
             true
         }.getOrDefault(false)
+
+    fun openWithEntry(entry: FsEntry) {
+        if (isSafEntry(entry)) {
+            startTask("Opening ${entry.name}", indeterminate = entry.size <= 0L) { task ->
+                val cached = copySafEntryToCache(entry, task)
+                if (task.cancelled.get()) return@startTask
+                if (cached == null) {
+                    message("Cannot read ${entry.name}")
+                } else {
+                    openWithChooser(cached)
+                }
+            }
+        } else {
+            openWithChooser(entry.toFile())
+        }
+    }
 
     fun openWithChooser(file: File) {
         withReadable(file) { readable ->
@@ -1665,15 +1761,86 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
     fun extractEntryHere(entry: FsEntry) {
         val format = entry.format ?: return
+        if (isSafEntry(entry) || _ui.value.inSaf) {
+            extractSafArchive(entry, format, toSubfolder = false)
+            return
+        }
         val destDir = File(_ui.value.dir)
         extractSingleArchive(entry.toFile(), format, destDir)
     }
 
     fun extractEntryToSubfolder(entry: FsEntry) {
         val format = entry.format ?: return
+        if (isSafEntry(entry) || _ui.value.inSaf) {
+            extractSafArchive(entry, format, toSubfolder = true)
+            return
+        }
         val base = File(_ui.value.dir)
         val destDir = File(base, ArchiveFormat.stripExtension(entry.name))
         extractSingleArchive(entry.toFile(), format, destDir)
+    }
+
+    private fun extractSafArchive(
+        entry: FsEntry,
+        format: ArchiveFormat,
+        toSubfolder: Boolean,
+        password: String? = null
+    ) {
+        val parentUriStr = _ui.value.safStack.lastOrNull()?.second ?: return
+        startTask("Extracting ${entry.name}") { task ->
+            val cached = copySafEntryToCache(entry, task)
+            if (task.cancelled.get()) return@startTask
+            if (cached == null) {
+                message("${entry.name}: cannot read")
+                return@startTask
+            }
+            val tempDir = File(context.cacheDir, "saf-extract/${System.currentTimeMillis()}").apply { mkdirs() }
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        ArchiveService.extract(
+                            cached, format, password, tempDir,
+                            { d, c, t -> task.report(d, c, t) }, task.cancelled
+                        )
+                    }
+                }
+                result.onFailure { e ->
+                    if (e is PasswordRequiredException || e is WrongPasswordException) {
+                        if (e is WrongPasswordException) message("Wrong password")
+                        pendingPasswordAction = { pw -> extractSafArchive(entry, format, toSubfolder, pw) }
+                        _ui.update { it.copy(passwordPrompt = "Password for ${entry.name}") }
+                        return@startTask
+                    }
+                    message("${entry.name}: ${e.message}")
+                    return@startTask
+                }
+                val extractErrors = result.getOrNull().orEmpty()
+                if (task.cancelled.get()) return@startTask
+                val writeErrors = withContext(Dispatchers.IO) {
+                    val parentUri = Uri.parse(parentUriStr)
+                    val targetUri = if (toSubfolder) {
+                        val subName = ArchiveFormat.stripExtension(entry.name)
+                        DocumentFile.fromTreeUri(context, parentUri)?.createDirectory(subName)?.uri ?: parentUri
+                    } else {
+                        parentUri
+                    }
+                    val errs = ArrayList<String>()
+                    tempDir.listFiles()?.forEach { child ->
+                        if (!task.cancelled.get()) {
+                            errs += SafStore.copyLocalToSaf(
+                                context, child, targetUri,
+                                { d, c, t -> task.report(d, c, t) }, task.cancelled
+                            )
+                        }
+                    }
+                    errs
+                }
+                val totalErrors = extractErrors.size + writeErrors.size
+                message(if (totalErrors == 0) "Extracted ${entry.name}" else "$totalErrors error(s)")
+            } finally {
+                tempDir.deleteRecursively()
+            }
+        }
     }
 
     private fun extractSingleArchive(target: File, format: ArchiveFormat, destDir: File, password: String? = null) {
@@ -1732,6 +1899,44 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
     fun installPackage(entry: FsEntry) {
         val ext = entry.name.substringAfterLast('.', "").lowercase()
+        if (isSafEntry(entry)) {
+            if (ext == "apk") {
+                startTask("Preparing ${entry.name}", indeterminate = entry.size <= 0L) { task ->
+                    val cached = copySafEntryToCache(entry, task)
+                    if (task.cancelled.get()) return@startTask
+                    if (cached == null) {
+                        message("Cannot read ${entry.name}")
+                        return@startTask
+                    }
+                    val uri = runCatching {
+                        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", cached)
+                    }.getOrNull()
+                    if (uri == null) {
+                        message("Cannot share ${cached.name}")
+                        return@startTask
+                    }
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    if (!startSafely(intent)) {
+                        message("Cannot launch package installer")
+                    }
+                }
+                return
+            }
+            startTask("Installing ${entry.name}", indeterminate = entry.size <= 0L) { task ->
+                val cached = copySafEntryToCache(entry, task)
+                if (task.cancelled.get()) return@startTask
+                if (cached == null) {
+                    message("Cannot read ${entry.name}")
+                    return@startTask
+                }
+                val err = withContext(Dispatchers.IO) { installSplitBundle(cached) }
+                if (err != null) message(err)
+            }
+            return
+        }
         if (ext == "apk") {
             withReadable(entry.toFile()) { readable ->
                 val uri = runCatching {
