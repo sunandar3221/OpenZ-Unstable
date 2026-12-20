@@ -8,7 +8,7 @@ use crate::model::{
 use sevenz_rust2::encoder_options::{AesEncoderOptions, Lzma2Options};
 use sevenz_rust2::{ArchiveEntry, ArchiveReader, ArchiveWriter, NtTime, Password};
 use std::fs::{self, File};
-use std::io::{BufReader, BufWriter, Read, Write};
+use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 fn map_7z_error(msg: &str, password: Option<&str>) -> EngineError {
@@ -33,12 +33,15 @@ fn nt_to_millis(t: NtTime) -> i64 {
         .unwrap_or(0)
 }
 
+const ID_AES256SHA256: &[u8] = &[0x06, 0xF1, 0x07, 0x01];
+
 fn entry_is_encrypted(archive: &sevenz_rust2::Archive, entry_index: usize) -> bool {
-    if let Some(Some(folder_idx)) = archive.stream_map.file_folder_index.get(entry_index) {
-        if let Some(folder) = archive.folders.get(*folder_idx) {
-            return folder.coders.iter().any(|c| {
-                c.encoder_method_id() == sevenz_rust2::SevenZMethod::ID_AES256SHA256
-            });
+    if let Some(Some(block_idx)) = archive.stream_map.file_block_index.get(entry_index) {
+        if let Some(block) = archive.blocks.get(*block_idx) {
+            return block
+                .coders
+                .iter()
+                .any(|c| c.encoder_method_id() == ID_AES256SHA256);
         }
     }
     false
@@ -54,12 +57,12 @@ pub fn is_encrypted(path: &Path) -> bool {
             return true;
         }
     }
-    // Check if any coder in any folder uses AES256SHA256
-    for folder in &archive.folders {
-        if folder
+    // Check if any coder in any block uses AES256SHA256
+    for block in &archive.blocks {
+        if block
             .coders
             .iter()
-            .any(|c| c.encoder_method_id() == sevenz_rust2::SevenZMethod::ID_AES256SHA256)
+            .any(|c| c.encoder_method_id() == ID_AES256SHA256)
         {
             return true;
         }
@@ -105,7 +108,7 @@ pub fn list(
         }
         let full_name = entry.name().to_string();
         progress.on_progress(&full_name, (idx + 1) as i32, 0);
-        let modified = if entry.has_last_modified_date() {
+        let modified = if entry.has_last_modified_date {
             nt_to_millis(entry.last_modified_date())
         } else {
             0
@@ -196,7 +199,7 @@ pub fn extract(
 
         match write_res {
             Ok(()) => {
-                if entry.has_last_modified_date() {
+                if entry.has_last_modified_date {
                     set_mtime(&target, nt_to_millis(entry.last_modified_date()));
                 }
             }

@@ -411,11 +411,15 @@ pub fn extract_selected(
     Ok(errors)
 }
 
-fn make_options(password: Option<&str>, level: i32, modified_ms: i64) -> SimpleFileOptions {
+fn make_options<'a>(
+    password: Option<&'a str>,
+    level: i32,
+    modified_ms: i64,
+) -> zip::write::FileOptions<'a, ()> {
     let mut opts = if level <= 0 {
-        SimpleFileOptions::default().compression_method(CompressionMethod::Stored)
+        zip::write::FileOptions::default().compression_method(CompressionMethod::Stored)
     } else {
-        SimpleFileOptions::default()
+        zip::write::FileOptions::default()
             .compression_method(CompressionMethod::Deflated)
             .compression_level(Some(level.clamp(1, 9) as i64))
     };
