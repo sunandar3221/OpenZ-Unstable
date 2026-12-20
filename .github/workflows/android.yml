@@ -56,9 +56,12 @@ jobs:
       - name: Build Rust engine for Android ABIs
         working-directory: rust/openz_engine
         run: |
-          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          set -euo pipefail
+          if [ -z "${ANDROID_NDK_HOME:-}" ]; then
+            ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$(ls -d "${ANDROID_HOME}/ndk/"* | sort -V | tail -n 1)}"
+          fi
+          export ANDROID_NDK_HOME
           export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
-          export CXXSTDLIB=c++_static
           cargo ndk --platform 26 \
             -t arm64-v8a \
             -t armeabi-v7a \
@@ -67,7 +70,19 @@ jobs:
             -o ../../app/src/main/jniLibs \
             build --release
           ls -lh ../../app/src/main/jniLibs/*/libopenz_engine.so
-          readelf -d ../../app/src/main/jniLibs/arm64-v8a/libopenz_engine.so | grep NEEDED || true
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+            so="../../app/src/main/jniLibs/${abi}/libopenz_engine.so"
+            echo "=== Checking ${so} ==="
+            readelf -d "$so" | grep NEEDED || true
+            if readelf -d "$so" | grep -qE 'libc\+\+|libstdc\+\+'; then
+              echo "ERROR: ${so} depends on a C++ runtime library!"
+              exit 1
+            fi
+            if readelf --dyn-syms -W "$so" | awk '$7 == "UND" && $8 ~ /^_Z/ { print; found=1 } END { exit !found }'; then
+              echo "ERROR: ${so} has undefined C++ mangled symbols!"
+              exit 1
+            fi
+          done
 
       - name: Import release signing key (optional)
         env:

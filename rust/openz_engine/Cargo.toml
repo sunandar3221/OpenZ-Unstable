@@ -15,7 +15,6 @@ tar = "0.4"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 bzip2 = { version = "0.5", default-features = false, features = ["libbz2-rs-sys"] }
 lzma-rust2 = { version = "0.16", features = ["xz"] }
-unrar = "0.5"
 filetime = "0.2"
 time = "0.3"
 
@@ -27,3 +26,4 @@ opt-level = "z"
 lto = true
 codegen-units = 1
 strip = "symbols"
+panic = "abort"
