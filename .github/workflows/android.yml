@@ -44,7 +44,9 @@ jobs:
           workspaces: "rust/openz_engine -> target"
 
       - name: Install cargo-ndk
-        uses: taiki-e/install-action@cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
 
       - name: Run Rust unit tests & build host library
         run: |
