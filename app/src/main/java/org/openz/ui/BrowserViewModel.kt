@@ -122,7 +122,8 @@ data class BrowserUiState(
             if (q.isEmpty()) return entries
             return entries.filter { it.name.contains(q, ignoreCase = true) }
         }
-    val selection: List<FsEntry> get() = entries.filter { it.name in selected }
+    val selection: List<FsEntry>
+        get() = if (selected.isEmpty()) emptyList() else entries.filter { it.name in selected }
 }
 
 private const val MAX_TEXT_BYTES = 2 * 1024 * 1024
@@ -337,7 +338,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                                 for (entry in missingDirCounts) {
                                     ensureActive()
                                     batch[entry.path] = File(entry.path).list()?.size ?: 0
-                                    if (batch.size >= 25) {
+                                    if (batch.size >= 60) {
                                         val snapshot = HashMap(batch)
                                         batch.clear()
                                         _ui.update { current ->
@@ -384,7 +385,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                                 val fmt = entry.format ?: continue
                                 if (ArchiveService.isEncrypted(File(entry.path), fmt)) {
                                     encryptedPaths += entry.path
-                                    if (encryptedPaths.size >= 10) {
+                                    if (encryptedPaths.size >= 25) {
                                         val snapshot = HashSet(encryptedPaths)
                                         encryptedPaths.clear()
                                         _ui.update { current ->
