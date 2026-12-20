@@ -606,10 +606,18 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                     if (task.cancelled.get()) return@startTask
                     if (cached == null) {
                         message("Cannot read ${entry.name}")
-                    } else if (EntryKind.of(entry.name, false) == EntryKind.TEXT) {
-                        openText(cached, safUri = safUri)
-                    } else {
-                        dispatchFile(cached)
+                        return@startTask
+                    }
+                    val kind = EntryKind.of(entry.name, false)
+                    val format = entry.format ?: ArchiveFormat.detect(entry.name) ?: ArchiveFormat.detectByMagic(cached)
+                    when {
+                        kind == EntryKind.TEXT -> openText(cached, safUri = safUri)
+                        format != null -> openArchiveInTask(task, entry.name, cached, format, null, File(_ui.value.dir))
+                        kind == EntryKind.IMAGE -> _preview.value = cached
+                        else -> {
+                            pendingCleanupFiles.add(cached.absolutePath)
+                            openExternal(cached)
+                        }
                     }
                 }
             }
@@ -672,7 +680,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                 if (cached == null) {
                     message("Cannot read ${entry.name}")
                 } else {
-                    openArchiveInternal(entry.name, cached, format, null, File(_ui.value.dir))
+                    openArchiveInTask(task, entry.name, cached, format, null, File(_ui.value.dir))
                 }
             }
             return
@@ -691,37 +699,53 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         sourceDir: File?
     ) {
         startTask("Opening $displayName", indeterminate = true) { task ->
-            var usedPassword = password
-            val nodes = try {
-                withContext(Dispatchers.IO) {
-                    ArchiveService.open(file, format, password, { d, c, t -> task.report(d, c, t) }, task.cancelled)
-                }
-            } catch (e: Exception) {
-                if (e !is PasswordRequiredException && e !is WrongPasswordException) throw e
-                if (e is WrongPasswordException) message("Wrong password")
-                pendingPasswordAction = { pw -> openArchiveInternal(displayName, file, format, pw, sourceDir) }
-                val prompt = if (e is WrongPasswordException) {
-                    "Wrong password — try again for $displayName"
-                } else {
-                    "Password for $displayName"
-                }
-                _ui.update { it.copy(passwordPrompt = prompt) }
-                return@startTask
+            openArchiveInTask(task, displayName, file, format, password, sourceDir)
+        }
+    }
+
+    private suspend fun openArchiveInTask(
+        task: Task,
+        displayName: String,
+        file: File,
+        format: ArchiveFormat,
+        password: String?,
+        sourceDir: File?
+    ) {
+        var usedPassword = password
+        val nodes = try {
+            withContext(Dispatchers.IO) {
+                ArchiveService.open(file, format, password, { d, c, t -> task.report(d, c, t) }, task.cancelled)
             }
-            val archive = ArchiveState(file, displayName, format, usedPassword, nodes, "", sourceDir)
-            _ui.update {
-                it.copy(
-                    archive = archive,
-                    entries = archiveEntries(archive),
-                    selected = emptySet(),
-                    query = ""
-                )
+        } catch (e: Exception) {
+            if (e !is PasswordRequiredException && e !is WrongPasswordException) throw e
+            if (e is WrongPasswordException) message("Wrong password")
+            pendingPasswordAction = { pw -> openArchiveInternal(displayName, file, format, pw, sourceDir) }
+            val prompt = if (e is WrongPasswordException) {
+                "Wrong password — try again for $displayName"
+            } else {
+                "Password for $displayName"
             }
+            _ui.update { it.copy(passwordPrompt = prompt) }
+            return
+        }
+        val archive = ArchiveState(file, displayName, format, usedPassword, nodes, "", sourceDir)
+        _ui.update {
+            it.copy(
+                archive = archive,
+                entries = archiveEntries(archive),
+                selected = emptySet(),
+                query = ""
+            )
         }
     }
 
     fun closeArchive() {
         _ui.update { it.copy(archive = null, selected = emptySet()) }
+        if (_ui.value.settings.autoCleanCache) {
+            viewModelScope.launch(Dispatchers.IO) {
+                org.openz.core.fs.CacheCleaner.pruneOpenedAndTemp(context, activeCachePaths())
+            }
+        }
         load()
     }
 
