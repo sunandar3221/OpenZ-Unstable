@@ -10,8 +10,14 @@ import java.nio.file.Files
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
-class PasswordRequiredException : Exception("Password required")
-class WrongPasswordException : Exception("Wrong password")
+class PasswordRequiredException : Exception {
+    constructor() : super("Password required")
+    constructor(message: String) : super(message)
+}
+class WrongPasswordException : Exception {
+    constructor() : super("Wrong password")
+    constructor(message: String) : super(message)
+}
 class UnsupportedFormatException(format: ArchiveFormat) :
     Exception("${format.label} creation is not supported by OpenZ yet")
 class UnsupportedEncryptionException(message: String) : Exception(message)
