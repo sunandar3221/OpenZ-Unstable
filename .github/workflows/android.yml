@@ -54,6 +54,7 @@ jobs:
           cargo build --manifest-path rust/openz_engine/Cargo.toml --release
 
       - name: Build Rust engine for Android ABIs
+        working-directory: rust/openz_engine
         run: |
           export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
           export CXXSTDLIB=c++_static
@@ -62,10 +63,10 @@ jobs:
             -t armeabi-v7a \
             -t x86_64 \
             -t x86 \
-            -o app/src/main/jniLibs \
-            build --manifest-path rust/openz_engine/Cargo.toml --release
-          ls -lh app/src/main/jniLibs/*/libopenz_engine.so
-          readelf -d app/src/main/jniLibs/arm64-v8a/libopenz_engine.so | grep NEEDED || true
+            -o ../../app/src/main/jniLibs \
+            build --release
+          ls -lh ../../app/src/main/jniLibs/*/libopenz_engine.so
+          readelf -d ../../app/src/main/jniLibs/arm64-v8a/libopenz_engine.so | grep NEEDED || true
 
       - name: Import release signing key (optional)
         env:
