@@ -33,6 +33,11 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
+    override fun onPause() {
+        super.onPause()
+        vm.onAppPaused()
+    }
+
     override fun onResume() {
         super.onResume()
         vm.refreshPrivilege()

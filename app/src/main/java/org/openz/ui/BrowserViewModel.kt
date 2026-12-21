@@ -10,6 +10,7 @@ import android.content.pm.PackageInstaller
 import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Build
+import android.os.FileObserver
 import android.provider.OpenableColumns
 import androidx.compose.runtime.Immutable
 import androidx.core.content.FileProvider
@@ -228,6 +229,10 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     private val pendingCleanupFiles = java.util.Collections.synchronizedSet(HashSet<String>())
     @Volatile
     private var activeImportPath: String? = null
+    private var dirObserver: FileObserver? = null
+    private var observedDirPath: String? = null
+    private var observerDebounceJob: Job? = null
+    private var isAppForeground: Boolean = true
 
     init {
         ShizukuShell.install(context)
@@ -279,9 +284,10 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ loading
 
-    fun refresh() = load()
+    fun refresh() = load(silent = false)
 
-    private fun load() {
+    private fun load(silent: Boolean = false) {
+        updateDirObserver()
         val state = _ui.value
         val archive = state.archive
         if (archive != null) {
@@ -293,7 +299,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             val settings = state.settings
             loadJob?.cancel()
             loadJob = viewModelScope.launch {
-                _ui.update { it.copy(loading = true) }
+                if (!silent) _ui.update { it.copy(loading = true) }
                 try {
                     val entries = withContext(Dispatchers.IO) {
                         SafStore.list(context, currentUri, settings.showHidden, settings.sortBy, settings.ascending)
@@ -363,7 +369,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         val privileged = state.shizukuGranted
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            _ui.update { it.copy(loading = true) }
+            if (!silent) _ui.update { it.copy(loading = true) }
             try {
                 val entries = withContext(Dispatchers.IO) { listDir(dir, settings, privileged) }
                 _ui.update { current ->
@@ -1661,20 +1667,88 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun onAppPaused() {
+        isAppForeground = false
+        stopDirObserver()
+    }
+
     fun onAppResumed() {
-        if (!_ui.value.settings.autoCleanCache) return
-        val pending = synchronized(pendingCleanupFiles) {
-            if (pendingCleanupFiles.isEmpty()) emptyList()
-            else pendingCleanupFiles.toList().also { pendingCleanupFiles.clear() }
+        isAppForeground = true
+        if (_ui.value.settings.autoCleanCache) {
+            val pending = synchronized(pendingCleanupFiles) {
+                if (pendingCleanupFiles.isEmpty()) emptyList()
+                else pendingCleanupFiles.toList().also { pendingCleanupFiles.clear() }
+            }
+            val keep = activeCachePaths()
+            viewModelScope.launch(Dispatchers.IO) {
+                for (path in pending) {
+                    if (path !in keep) {
+                        runCatching { File(path).delete() }
+                    }
+                }
+                org.openz.core.fs.CacheCleaner.pruneOpenedAndTemp(context, keep)
+            }
         }
-        val keep = activeCachePaths()
-        viewModelScope.launch(Dispatchers.IO) {
-            for (path in pending) {
-                if (path !in keep) {
-                    runCatching { File(path).delete() }
+        updateDirObserver()
+        if (!_ui.value.inArchive && currentTask == null) {
+            load(silent = true)
+        }
+    }
+
+    private fun stopDirObserver() {
+        observerDebounceJob?.cancel()
+        observerDebounceJob = null
+        runCatching { dirObserver?.stopWatching() }
+        dirObserver = null
+        observedDirPath = null
+    }
+
+    private fun updateDirObserver() {
+        val state = _ui.value
+        if (!isAppForeground || state.inArchive || state.inSaf) {
+            stopDirObserver()
+            return
+        }
+        val dir = File(state.dir)
+        val path = dir.absolutePath
+        if (observedDirPath == path && dirObserver != null) return
+        stopDirObserver()
+        if (!dir.isDirectory || !dir.canRead()) return
+        val mask = FileObserver.CREATE or
+            FileObserver.DELETE or
+            FileObserver.MOVED_FROM or
+            FileObserver.MOVED_TO or
+            FileObserver.CLOSE_WRITE
+        val onFsEvent: () -> Unit = {
+            if (isAppForeground && currentTask == null) {
+                observerDebounceJob?.cancel()
+                observerDebounceJob = viewModelScope.launch {
+                    delay(350L)
+                    val cur = _ui.value
+                    if (isAppForeground && currentTask == null && !cur.inArchive && !cur.inSaf && cur.dir == path) {
+                        load(silent = true)
+                    }
                 }
             }
-            org.openz.core.fs.CacheCleaner.pruneOpenedAndTemp(context, keep)
+        }
+        val observer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            object : FileObserver(dir, mask) {
+                override fun onEvent(event: Int, child: String?) {
+                    onFsEvent()
+                }
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            object : FileObserver(path, mask) {
+                override fun onEvent(event: Int, child: String?) {
+                    onFsEvent()
+                }
+            }
+        }
+        runCatching {
+            observer.startWatching()
+            dirObserver = observer
+            observedDirPath = path
         }
     }
 
@@ -2426,6 +2500,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        stopDirObserver()
         runCatching { context.unregisterReceiver(storageReceiver) }
         PluginManager.closeAll(context)
         super.onCleared()
