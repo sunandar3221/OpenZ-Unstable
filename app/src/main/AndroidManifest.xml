@@ -29,7 +29,8 @@
     <application
         android:name=".OpenZApplication"
         android:allowBackup="true"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:requestLegacyExternalStorage="true"
         android:supportsRtl="true"
@@ -39,6 +40,7 @@
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
             android:exported="true"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
             android:launchMode="singleTop"
             android:theme="@style/Theme.OpenZ">
@@ -48,7 +50,7 @@
             </intent-filter>
 
             <!-- Archives, opened from a file manager or a download notification. -->
-            <intent-filter android:label="@string/open_with_openz">
+            <intent-filter android:icon="@mipmap/ic_launcher" android:label="@string/open_with_openz">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
@@ -71,7 +73,7 @@
             </intent-filter>
 
             <!-- Anything else: "Open with OpenZ" is offered everywhere, like ZArchiver. -->
-            <intent-filter android:label="@string/open_with_openz">
+            <intent-filter android:icon="@mipmap/ic_launcher" android:label="@string/open_with_openz">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
@@ -80,7 +82,7 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
 
-            <intent-filter android:label="@string/open_with_openz">
+            <intent-filter android:icon="@mipmap/ic_launcher" android:label="@string/open_with_openz">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
